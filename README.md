@@ -131,3 +131,7 @@ Add `-- fillet` to run only the tests whose name contains "fillet". Output files
 - [trimesh](https://github.com/mikedh/trimesh),
   [PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab),
   [manifold3d](https://github.com/elalish/manifold): mesh processing outside Blender.
+
+## License
+
+[MIT](LICENSE)
