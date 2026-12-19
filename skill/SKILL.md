@@ -1,21 +1,28 @@
 ---
 name: printkit
-description: Prepare and edit 3D models (STL, 3MF, OBJ) for 3D printing in the user's live Blender via the Blender MCP, using the printkit Python toolkit at C:\Code\personal\printkit. Use whenever the user wants to import, check, simplify, resize, orient, repair, cut, hollow, add text/holes/bases/keyring loops, fillet joints, strengthen fragile parts, make separate-colour inserts, preserve Bambu colour painting, or export STL/3MF for printing.
+description: Prepare and edit 3D models (STL, 3MF, OBJ) for 3D printing in the user's live Blender via the Blender MCP, using the printkit Python toolkit. Use whenever the user wants to import, check, simplify, resize, orient, repair, cut, hollow, add text/holes/bases/keyring loops, fillet joints, strengthen fragile parts, make separate-colour inserts, preserve Bambu colour painting, or export STL/3MF for printing.
 ---
 
 # printkit: 3D-print prep in Blender
 
-The user prints on a Bambu P1S (0.4 mm nozzle, 0.2 mm layers, 256 mm cube build volume)
-and slices in Bambu Studio. printkit is their toolkit; prefer its functions over
-writing fresh bpy code, and add to it when a new operation will be reused.
+printkit is the user's print-prep toolkit: prefer its functions over writing fresh bpy
+code, and add to it (with a test) when a new operation will be reused.
+
+## Your setup (edit this section)
+
+- printkit folder: `C:\Code\printkit`  (the clone containing `modules/`)
+- Printer: Bambu P1S, 0.4 mm nozzle, 0.2 mm layers, build volume 256 x 256 x 256 mm
+- Slicer: Bambu Studio
+- Projects: `~/3D Objects/YYYY-MM-DD_kebab-name/` holding the source file, the working
+  .blend and every exported version
 
 ## Setup (every session)
 
-printkit is on Blender's script path (Preferences > File Paths > Scripts = C:\Code\personal\printkit),
-so in `execute_blender_code`:
+printkit is on Blender's script path (Preferences > File Paths > Script Directories =
+the printkit folder above), so in `execute_blender_code`:
 
 ```python
-import sys; sys.path.append(r"C:\Code\personal\printkit\modules")   # harmless if already there
+import sys; sys.path.append(r"C:\Code\printkit\modules")   # the printkit folder + \modules; harmless if already there
 from printkit.bl import core, analyze, orient, cut, shape, fillet, features, inserts, view
 ```
 
@@ -32,8 +39,7 @@ Read a module's docstring (`help(module)`) for its full API.
 - After every geometric change check `core.health(obj)` (`ok` must be True: one watertight shell,
   no self-intersections) and report numbers, not adjectives.
 - Exports are versioned (`name_vN.stl`), never overwrite, and are read back to verify.
-- Projects live in `C:\Users\mccannex\3D Objects\YYYY-MM-DD_kebab-name\` with the source file,
-  the working .blend and every exported version.
+- Save work in the project folder layout from "Your setup".
 - Ask the user the number of clarifying questions they request before starting work.
 
 ## Workflow
@@ -80,5 +86,5 @@ Read a module's docstring (`help(module)`) for its full API.
 
 ## Tests
 
-`"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup --python-exit-code 1 --python C:\Code\personal\printkit\tests\run_tests.py`
+`"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup --python-exit-code 1 --python <printkit folder>\tests\run_tests.py`
 Add a test to `tests/run_tests.py` for every new function.
