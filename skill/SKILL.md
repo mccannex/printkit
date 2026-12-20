@@ -23,7 +23,7 @@ the printkit folder above), so in `execute_blender_code`:
 
 ```python
 import sys; sys.path.append(r"C:\Code\printkit\modules")   # the printkit folder + \modules; harmless if already there
-from printkit.bl import core, analyze, orient, cut, shape, fillet, features, inserts, rebuild, view
+from printkit.bl import core, analyze, orient, cut, shape, fillet, features, inserts, rebuild, split, view
 ```
 
 After editing toolkit files, reload: `for k in [k for k in sys.modules if k.startswith("printkit")]: del sys.modules[k]` then re-import.
@@ -72,6 +72,13 @@ Read a module's docstring (`help(module)`) for its full API.
      report `rebuild.describe(f)` + `rebuild.preview(f)` (close-up with `view.closeup(..., overlays="clean")`
      so the wire ghost shows), and only after the user approves `rebuild.snap(x, faces, f)`.
      Keep fits in `rebuild.FITS[name]` and pass `like=` to align later pieces (coaxial/parallel).
+   - separate parts at joints (different colours/materials, glued): ask the user to select a
+     ring of vertices/edges around each joint in Edit Mode, then
+     `sites = split.sites_from_selection(x)`, report `split.preview(x, sites)` (cut outlines as a
+     ghost, key/label sizes; close-up with `overlays="clean"`), and after approval
+     `res = split.split(x, sites, names=[...largest first])`, `split.layout(res["parts"])`,
+     `split.export(res["parts"], folder, base)`. Glue only: D-key 0.2 mm clearance, same label
+     debossed on both mating faces. Use the user's description to name parts.
 6. **Look** at the result in close-up from 2-4 angles before reporting.
 7. **Export**: `core.export_stl([x], folder, "name")` or `core.export_3mf([x], folder, "name")`
    (keeps paint). Save the .blend in the project folder: `core.save_blend(path)`.

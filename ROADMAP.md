@@ -1,30 +1,19 @@
 # Roadmap
 
-Planned features, roughly in build order. Nothing here exists yet. Each feature
+Planned features, roughly in build order, after what's already done. Each feature
 gets a test in `tests/run_tests.py` when it's built.
 
 ## Done
 
 - **Primitive rebuild** (`bl.rebuild`): refit one selected piece of sloppy
   AI/scanned geometry as a true plane, cylinder, cone, sphere or bent tube.
+- **Split + joints** (`bl.split`): select a ring around each joint, cut there,
+  D-shaped glue key, the same label debossed on both mating faces, print layout
+  and one STL per part.
 
 ## Next
 
-### 1. Split + joints
-
-Split hard-surface models into parts printed separately in different colors or
-materials, then assembled.
-
-- Split by shell, painted color, or a plane/region you pick.
-- Joints: **glue keys/tabs** and **snap fits**, with clearances taken from a
-  fit-test coupon.
-- **Matching labels**: the same label embossed on one mating face and debossed
-  on the other (A1↔A1, A2↔A2), so look-alike parts such as tank armor panels
-  can only go back in one place. Labels sit on hidden mating faces.
-- Lay each part out flat, best side down, for separate prints (not one AMS
-  print).
-
-### 2. Overhang fixer
+### 1. Overhang fixer
 
 Find small, irritating overhangs in published models and fix them so the
 model prints without supports.
@@ -73,13 +62,14 @@ Open questions to settle before building:
 
 ## Later
 
+- Snap fits for split parts (glue only for now)
 - Thicken thin walls
 - Symmetrize
 - General AI mesh cleanup
 - Elephant-foot chamfer on the bottom edge
 - Threads
 - Heat-set insert and magnet pockets
-- Fit-test / tolerance coupons
+- Fit-test / tolerance coupons (also to tune split clearances for your printer)
 - Print-in-place hinges
 - Gridfinity / HSW helpers
 - Before/after deviation heatmap

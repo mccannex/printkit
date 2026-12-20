@@ -36,6 +36,7 @@ operation from that project became a tested, reusable function.
 | `bl.cut` | Split along a plane with dowel or peg alignment pins; split automatically to fit your build volume |
 | `bl.shape` | Hollow with drain holes, embossed or engraved text that follows curved surfaces, screw holes with countersink or counterbore, mirror |
 | `bl.rebuild` | **Primitive rebuild** for sloppy (AI-generated, scanned) geometry: target one piece by selecting it in Blender (optionally grown from a few faces), fit a plane, cylinder, cone, sphere or **bent tube** (hose, cable, curved pipe), clean the fit up (round sizes, snap axes, align with earlier pieces), preview it as a ghost, then snap the surface exactly onto it |
+| `bl.split` | **Split into parts at joints you pick**: select a ring of vertices around each joint (where a hose meets its couplings, a turret meets the hull), and it cuts only that cross-section, caps the cuts flat, adds a **D-shaped glue key** (the flat stops it rotating) and debosses the **same label on both mating faces** so look-alike parts go back in the right place. Then lays the parts out for printing and exports one STL each |
 | `bl.view` | Close-up and fit-to-object viewport framing for visual checks |
 
 ## Requirements
@@ -108,6 +109,27 @@ seam stays put and the correction fades in just inside the piece, so the neighbo
 distorted. `rebuild.FITS` keeps earlier fits, so you can pass `like=` to make the next
 piece parallel or coaxial with one you've already done.
 
+### Splitting into parts
+
+In Edit Mode, select a ring of vertices or edges around each joint (an edge loop, or
+just 5+ vertices spread around it), then:
+
+```python
+from printkit.bl import split
+
+sites = split.sites_from_selection("Model")       # one site per ring: A, B, C...
+print(split.preview("Model", sites))              # cut outlines as a ghost + key/label sizes
+res = split.split("Model", sites, names=["Hose", "CouplingA", "CouplingB"])  # largest first
+split.layout(res["parts"])                        # print copies, best side down
+split.export(res["parts"], folder, "model")       # one verified STL per part
+```
+
+Each cut only goes through the cross-section the ring sits on, so the rest of the model is
+untouched. Keys are sized to the cut face (up to Ø6 mm, 0.2 mm glue clearance per side)
+and shrink to make room for the label; faces too small for a key or a label get a plain
+butt joint and the report says so. `split.site(co, normal, near=...)` defines a joint by
+hand instead of by selection.
+
 ### Conventions
 
 - Units are millimetres, and models sit on Z = 0 (the print bed).
@@ -136,6 +158,8 @@ Add `-- fillet` to run only the tests whose name contains "fillet". Output files
 - **Rebuild** works on one piece at a time. Bent tubes need a circular cross-section and
   should be selected without their end caps or couplings. `rebuild.replace` (swap the
   region for a fresh solid) is experimental; `snap` is the dependable path.
+- **Split** joints are for glue only (no snap fits yet). Labels need about 3 x 3 mm of cut
+  face beside the key, so thin hoses and rods get a key but no label.
 - **Orientation suggestions** ignore layer-line strength; for functional parts, check
   which way the load runs.
 - **3MF colours** are written as Bambu `paint_color` codes (state *k* = filament *k*).

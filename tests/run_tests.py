@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from printkit import io3mf, meshcheck, stl  # noqa: E402
-from printkit.bl import analyze, core, cut, features, fillet, inserts, orient, rebuild, shape  # noqa: E402
+from printkit.bl import analyze, core, cut, features, fillet, inserts, orient, rebuild, shape, split  # noqa: E402
 
 faulthandler.enable()
 OUT = os.path.join(HERE, "_out")
@@ -416,6 +416,67 @@ def test_rebuild_replace():
     check(rep["health"]["watertight"], rep["health"])
     return {"fit": rebuild.describe(f), "health_ok": rep["health"]["ok"]}
 
+def _select_ring(o, p, d, r, half=0.3):
+    """Select the vertices of a thin ring around point p (axis d, radius < r)."""
+    V = core.coords(o)
+    d = np.asarray(d) / np.linalg.norm(d)
+    rel = V - p
+    ax = rel @ d
+    rad = np.linalg.norm(rel - ax[:, None] * d, axis=1)
+    m = (np.abs(ax) < half) & (rad < r)
+    me = o.data
+    old = np.zeros(len(me.vertices), bool)
+    me.vertices.foreach_get("select", old)
+    me.vertices.foreach_set("select", (old | m).tolist())
+    me.edges.foreach_set("select", [False] * len(me.edges))
+    return int(m.sum())
+
+
+def test_split_hose():
+    fresh()
+    o, path = _hose_model()
+    o.data.vertices.foreach_set("select", [False] * len(o.data.vertices))
+    rp = rebuild._resample(path, 0.5)
+    for i in (10, -11):
+        d = rp[i + 1] - rp[i - 1]
+        check(_select_ring(o, rp[i], d, 2.8) >= 10, "ring selection")
+    sites = split.sites_from_selection(o)
+    check(len(sites) == 2, [s["label"] for s in sites])
+    pre = split.preview(o, sites)
+    check(bpy.data.objects.get(split.GHOST) is not None, "ghost")
+    res = split.split(o, sites, names=["Hose", "CouplingA", "CouplingB"])
+    check(len(res["parts"]) == 3, res["touches"])
+    check(sorted(res["touches"]["Hose"]) == ["A", "B"], res["touches"])
+    for n, h in res["health"].items():
+        check(h["watertight"] and h["shells"] == 1 and h["self_intersections"] == 0, (n, h))
+    for r in res["sites"]:
+        check(isinstance(r["key"], dict), r)
+    lay = split.layout(res["parts"])
+    check(all(abs(core.bbox(p)[0][2]) < 1e-4 for p in lay), "layout on bed")
+    files = split.export(res["parts"], OUT, "hose")
+    check(len(files) == 3 and all(rep["watertight"] for rep in files.values()), files)
+    return {"preview": pre, "sites": res["sites"]}
+
+
+def test_split_turret():
+    fresh()
+    body = prim("cube", "Body", size=1)
+    core.transform(body, __import__("mathutils").Matrix.Diagonal((40, 30, 10, 1)))
+    core.to_bed(body)
+    tur = prim("cyl", "Turret", r=8, h=10, seg=96, at=(0, 0, 15))
+    fillet.boolean(body, tur, "UNION")
+    core._remove(tur)
+    s = split.site((0, 0, 12.5), (0, 0, 1), near=(8, 0, 12.5), label="T1")
+    res = split.split(body, [s])
+    check(len(res["parts"]) == 2, res)
+    for n, h in res["health"].items():
+        check(h["ok"], (n, h))
+    r = res["sites"][0]
+    check(isinstance(r["key"], dict) and r["key"]["pocket_in"] == res["parts"][0].name, r)
+    check(r["label"] and not r["label"].startswith("skipped"), r)
+    return r
+
+
 # ----------------------------------------------------------------------------- runner
 def main():
     flt = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else ""
@@ -434,4 +495,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

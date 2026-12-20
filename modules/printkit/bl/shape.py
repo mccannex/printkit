@@ -53,14 +53,16 @@ def hollow(o, wall=2.0, drain_holes=(), drain_d=4.0, drain_axis=(0, 0, 1), check
     return rep
 
 
-def text_mesh(name, body, height=5.0, depth=1.0, font=None, align="CENTER", spacing=1.0):
-    """Text as a closed mesh lying in XY (baseline at y=0, centred), extruded +Z by depth."""
+def text_mesh(name, body, height=5.0, depth=1.0, font=None, align="CENTER", spacing=1.0, bold=0.0):
+    """Text as a closed mesh lying in XY (baseline at y=0, centred), extruded +Z by depth.
+    bold: mm to widen every stroke by on each side (thin fonts print badly when small)."""
     cu = bpy.data.curves.new(name, "FONT")
     cu.body = body
     cu.size = height / 0.7        # Blender's size is the em size; caps are ~0.7 em
     cu.extrude = depth / 2
     cu.align_x = align
     cu.space_character = spacing
+    cu.offset = bold
     if font:
         cu.font = bpy.data.fonts.load(font, check_existing=True)
     ob = bpy.data.objects.new(name, cu)
