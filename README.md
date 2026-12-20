@@ -143,6 +143,11 @@ Add `-- fillet` to run only the tests whose name contains "fillet". Output files
 - If you check models visually, use **solid shading**: rendered EEVEE previews crashed
   Blender 5.3.1 while this was being built.
 
+## Roadmap
+
+Planned features (split + joints, an overhang fixer, hard-surface refine and more) are
+in [ROADMAP.md](ROADMAP.md).
+
 ## Related projects
 
 - [3D Print Toolbox](https://projects.blender.org/extensions/print3d_toolbox): Blender's
