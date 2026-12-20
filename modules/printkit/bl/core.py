@@ -510,3 +510,78 @@ def export_3mf(objects, folder, base, version=True, title=""):
     rep = meshcheck.health(v, t)
     rep["paint"] = m.paint_summary()
     return path, rep
+
+
+# ----------------------------------------------------------------------------- refinement
+def refine_faces(o, face_idx, max_edge, max_passes=6):
+    """Split the given triangles (and their direct neighbours, to stay watertight) until
+    every edge inside the region is <= max_edge. Pure numpy, no Edit Mode. Face
+    attributes such as 'paint' are inherited from the parent face.
+    Returns the new indices of the region's faces."""
+    o = obj(o)
+    V = coords(o)
+    F = faces(o)
+    region = np.zeros(len(F), bool)
+    region[np.asarray(face_idx, int)] = True
+    attrs = {a.name: a for a in o.data.attributes if a.domain == "FACE" and a.data_type == "INT"
+             and not a.name.startswith(".")}
+    avals = {}
+    for nm, a in attrs.items():
+        arr = np.empty(len(F), np.int32)
+        a.data.foreach_get("value", arr)
+        avals[nm] = arr
+    for _ in range(max_passes):
+        RE = np.sort(np.concatenate([F[region][:, [0, 1]], F[region][:, [1, 2]], F[region][:, [2, 0]]]), 1)
+        RE = np.unique(RE, axis=0)
+        long_ = np.linalg.norm(V[RE[:, 0]] - V[RE[:, 1]], axis=1) > max_edge
+        if not long_.any():
+            break
+        split = RE  # split every region edge (uniform 1-to-4 inside the region)
+        mid_index = {}
+        newV = [V]
+        nv = len(V)
+        mids = (V[split[:, 0]] + V[split[:, 1]]) / 2
+        for k, (a, b) in enumerate(split):
+            mid_index[(int(a), int(b))] = nv + k
+        newV.append(mids)
+        V = np.vstack(newV)
+
+        def m(a, b):
+            return mid_index.get((a, b) if a < b else (b, a))
+        outF, outR, outP = [], [], []
+        for fi, (a, b, c) in enumerate(F.tolist()):
+            ab, bc, ca = m(a, b), m(b, c), m(c, a)
+            cnt = (ab is not None) + (bc is not None) + (ca is not None)
+            if cnt == 0:
+                tris = [(a, b, c)]
+            elif cnt == 3:
+                tris = [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+            else:
+                # rotate so the first split edge is (a, b)
+                for _r in range(3):
+                    if m(a, b) is not None and (cnt == 1 or m(b, c) is not None):
+                        break
+                    a, b, c = b, c, a
+                ab, bc = m(a, b), m(b, c)
+                if cnt == 1:
+                    tris = [(a, ab, c), (ab, b, c)]
+                else:
+                    tris = [(a, ab, c), (ab, b, bc), (ab, bc, c)]
+            outF += tris
+            outR += [region[fi]] * len(tris)
+            outP += [fi] * len(tris)
+        F = np.array(outF, np.int64)
+        region = np.array(outR, bool)
+        parent = np.array(outP)
+        avals = {nm: arr[parent] for nm, arr in avals.items()}
+    old = o.data
+    tmp = mesh_from_numpy("_pk_refine", V, F)
+    o.data = tmp.data
+    bpy.data.objects.remove(tmp)
+    o.data.name = old.name
+    for nm, arr in avals.items():
+        a = o.data.attributes.new(nm, "INT", "FACE")
+        a.data.foreach_set("value", arr.astype(np.int32))
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return [int(i) for i in np.where(region)[0]]

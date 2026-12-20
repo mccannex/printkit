@@ -23,7 +23,7 @@ the printkit folder above), so in `execute_blender_code`:
 
 ```python
 import sys; sys.path.append(r"C:\Code\printkit\modules")   # the printkit folder + \modules; harmless if already there
-from printkit.bl import core, analyze, orient, cut, shape, fillet, features, inserts, view
+from printkit.bl import core, analyze, orient, cut, shape, fillet, features, inserts, rebuild, view
 ```
 
 After editing toolkit files, reload: `for k in [k for k in sys.modules if k.startswith("printkit")]: del sys.modules[k]` then re-import.
@@ -65,6 +65,13 @@ Read a module's docstring (`help(module)`) for its full API.
    - text: `shape.text(x, "ABC", at, normal, height=5, depth=0.6, mode="emboss"|"engrave")`
    - screw holes: `shape.hole(x, at, axis, d=3.4, depth, countersink=6.5)`
    - hollow (resin / huge prints): `shape.hollow(x, wall=2, drain_holes=[...])`
+   - sloppy AI / scanned piece -> exact shape (ONE piece at a time, never the whole model):
+     ask the user to select a few faces of it in Edit Mode, then
+     `faces = rebuild.grow(x, rebuild.selected(x))` (show it with `rebuild.show`),
+     `f = rebuild.regularize(rebuild.fit(x, faces, "auto"|"cylinder"|"cone"|"tube"...), step=0.25)`,
+     report `rebuild.describe(f)` + `rebuild.preview(f)` (close-up with `view.closeup(..., overlays="clean")`
+     so the wire ghost shows), and only after the user approves `rebuild.snap(x, faces, f)`.
+     Keep fits in `rebuild.FITS[name]` and pass `like=` to align later pieces (coaxial/parallel).
 6. **Look** at the result in close-up from 2-4 angles before reporting.
 7. **Export**: `core.export_stl([x], folder, "name")` or `core.export_3mf([x], folder, "name")`
    (keeps paint). Save the .blend in the project folder: `core.save_blend(path)`.

@@ -29,10 +29,20 @@ def _space():
 
 
 def solid(color_type="OBJECT", overlays=False):
+    """Solid shading. overlays: False (clean model only), True (Blender default), or
+    "clean" (overlays on, so wire ghosts from rebuild.preview show, but no grid, axes,
+    cursor, text or outlines)."""
     sp = _space()
     sp.shading.type = "SOLID"
     sp.shading.color_type = color_type
-    sp.overlay.show_overlays = overlays
+    ov = sp.overlay
+    ov.show_overlays = bool(overlays)
+    clean = overlays == "clean"
+    for attr in ("show_floor", "show_axis_x", "show_axis_y", "show_axis_z", "show_cursor",
+                 "show_text", "show_stats", "show_extras", "show_outline_selected",
+                 "show_object_origins", "show_relationship_lines"):
+        if hasattr(ov, attr):
+            setattr(ov, attr, not clean)
 
 
 def closeup(point, direction=(0, -1, 0.3), distance=25.0, overlays=False):

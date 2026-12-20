@@ -4,6 +4,7 @@
 
 Each test builds its own scene. Outputs go to tests/_out (git-ignored).
 """
+import faulthandler
 import math
 import os
 import sys
@@ -19,8 +20,9 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from printkit import io3mf, meshcheck, stl  # noqa: E402
-from printkit.bl import analyze, core, cut, features, fillet, inserts, orient, shape  # noqa: E402
+from printkit.bl import analyze, core, cut, features, fillet, inserts, orient, rebuild, shape  # noqa: E402
 
+faulthandler.enable()
 OUT = os.path.join(HERE, "_out")
 os.makedirs(OUT, exist_ok=True)
 for f in os.listdir(OUT):
@@ -265,6 +267,154 @@ def test_inserts_and_paint():
     check(rep["watertight"], rep)
     return {"paint": tp, "insert": {k: r[k] for k in ("min_gap_mm", "dome_fit_rms_um")}}
 
+
+
+# ----------------------------------------------------------------------------- rebuild
+def _obj_from_bm(name, bm):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def _wobble(o, amp=0.25, keep=None):
+    """AI-style low-frequency wobble along vertex normals."""
+    me = o.data
+    V = core.coords(o)
+    Nn = np.array([v.normal for v in me.vertices])
+    w = amp * (np.sin(V[:, 0] * 0.45 + 1) * np.cos(V[:, 1] * 0.35) + 0.6 * np.sin(V[:, 2] * 0.5 + V[:, 0] * 0.2))
+    if keep is not None:
+        w[keep] = 0
+    core.set_coords(o, V + Nn * w[:, None])
+
+
+def _wall_faces(o, path, r, tol=0.6):
+    """Faces on the side wall of a tube of radius r around path (not caps)."""
+    path = np.asarray(path, float)
+    me = o.data
+    C = np.array([p.center for p in me.polygons])
+    Nf = np.array([p.normal for p in me.polygons])
+    Q, T = rebuild._polyline_nearest(path, C)
+    d = np.linalg.norm(C - Q, axis=1)
+    radial = (C - Q) / np.maximum(d, 1e-9)[:, None]
+    return [i for i in range(len(C)) if abs(d[i] - r) < tol and Nf[i] @ radial[i] > 0.7]
+
+
+def test_rebuild_cylinder():
+    fresh()
+    path = rebuild._resample(np.array([[0.3, -0.2, 0], [0.3, -0.2, 30]]), 0.5)
+    o = _obj_from_bm("Pipe", rebuild.sweep(path, 11.87, seg=96))
+    faces = _wall_faces(o, path, 11.87)
+    _wobble(o, 0.25)
+    vs, P, _ = rebuild.region_points(o, faces)
+    true_r = float(np.linalg.norm((P - [0.3, -0.2, 0])[:, :2], axis=1).mean())   # wobble shifts the mean a little
+    f = rebuild.fit(o, faces, "auto")
+    check(f["kind"] == "cylinder", f.get("alternatives"))
+    check(abs(f["r"] - true_r) < 0.03 and abs(f["axis"][2]) > 0.999, (f["r"], true_r, f["axis"]))
+    f = rebuild.regularize(f, step=0.5)
+    check(f["r"] == 12.0 and np.allclose(np.abs(f["axis"]), [0, 0, 1]), rebuild.describe(f))
+    g = rebuild.preview(f)
+    check(g.name == rebuild.GHOST, g.name)
+    rep = rebuild.snap(o, faces, f, refine=0.6)
+    check(rep["after_rms_mm"] < 1e-3 and rep["health"]["ok"], rep)
+    return {"fit": rebuild.describe(f), "snap": {k: rep[k] for k in ("max_move_mm", "after_rms_mm", "region_verts")}}
+
+
+def test_rebuild_cone_and_plane():
+    fresh()
+    ts = np.linspace(10, 30, 41)
+    half = math.radians(20)
+    path = np.outer(ts, [0, 0, 1])
+    o = _obj_from_bm("Cone", rebuild.sweep(path, ts * math.tan(half), seg=96))
+    faces = _wall_faces(o, path, 0, tol=1e9)
+    faces = [i for i in range(len(o.data.polygons)) if abs(o.data.polygons[i].normal.z) < 0.9]
+    _wobble(o, 0.15)
+    f = rebuild.fit(o, faces, "cone")
+    check(abs(math.degrees(f["half_angle"]) - 20) < 1.0, math.degrees(f["half_angle"]))
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=30, y_segments=20, size=10)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    plate = _obj_from_bm("Plate", bm)
+    V = core.coords(plate)
+    V[:, 2] += 0.15 * np.sin(V[:, 0] * 0.6) * np.cos(V[:, 1] * 0.4)
+    core.set_coords(plate, V)
+    fp = rebuild.fit(plate, list(range(len(plate.data.polygons))), "auto")
+    check(fp["kind"] == "plane", fp.get("alternatives"))
+    return {"cone_half_angle": round(math.degrees(f["half_angle"]), 2), "top": fp["kind"]}
+
+
+def _hose_model():
+    """A sagging hose between two couplings, fused into one wobbly mesh."""
+    t = np.linspace(0, 1, 120)
+    path = np.stack([-30 + 60 * t, 4 * np.sin(t * np.pi * 0.5), 40 - 18 * np.sin(np.pi * t)], 1)
+    hose = _obj_from_bm("Hose", rebuild.sweep(path, 2.0, seg=40))
+    _wobble(hose, 0.2)
+    for i, (p, d) in enumerate(((path[0], path[0] - path[1]), (path[-1], path[-1] - path[-2]))):
+        d = d / np.linalg.norm(d)
+        cp = rebuild._resample(np.array([p - d * 4, p + d * 2]), 0.5)
+        c = _obj_from_bm(f"Coupling{i}", rebuild.sweep(cp, 4.0, seg=64))
+        fillet.boolean(hose, c, "UNION")
+        core._remove(c)
+    return hose, path
+
+
+def test_rebuild_hose_tube():
+    fresh()
+    o, path = _hose_model()
+    inner = rebuild._resample(path, 0.5)[8:-8]       # stay clear of the couplings
+    faces = _wall_faces(o, inner, 2.0, tol=0.6)
+    f = rebuild.fit(o, faces, "tube")
+    check(abs(f["r"] - 2.0) < 0.1, f["r"])
+    core_path = f["path"][f["ext"]:-f["ext"]]          # without the straight end extensions
+    Q, _ = rebuild._polyline_nearest(path, core_path)
+    path_err = float(np.linalg.norm(Q - core_path, axis=1).max())
+    check(path_err < 0.35, path_err)
+    f = rebuild.regularize(f, step=0.25)
+    before_si = core.health(o)["self_intersections"]
+    rep = rebuild.snap(o, faces, f, refine=0.5, blend=1.0)
+    check(rep["health"]["self_intersections"] <= before_si, (before_si, rep["health"]["self_intersections"]))
+    check(rep["health"]["watertight"] and rep["health"]["shells"] == 1, rep["health"])
+    check(rep["after_rms_mm"] < 2e-3, rep)
+    return {"fit": rebuild.describe(f), "path_err_mm": round(path_err, 3),
+            "snap": {k: rep[k] for k in ("max_move_mm", "after_rms_mm")}, "self_int": rep["health"]["self_intersections"]}
+
+
+def test_rebuild_grow():
+    fresh()
+    o, path = _hose_model()
+    wall = set(_wall_faces(o, rebuild._resample(path, 0.5)[4:-4], 2.0, tol=0.6))
+    mid = rebuild._resample(path, 0.5)
+    seed = _wall_faces(o, mid[len(mid) // 2 - 2:len(mid) // 2 + 2], 2.0, tol=0.6)[:6]
+    grown = set(rebuild.grow(o, seed, method="smooth", max_angle=20))
+    cover = len(grown & wall) / len(wall)
+    me = o.data
+    coupling = {i for i in range(len(me.polygons))
+                if min(np.linalg.norm(np.array(me.polygons[i].center) - path[0]),
+                       np.linalg.norm(np.array(me.polygons[i].center) - path[-1])) < 6
+                and i not in wall}
+    leak = len(grown & coupling)
+    check(cover > 0.9, cover)
+    check(leak < 0.05 * len(grown), (leak, len(grown)))
+    rebuild.show(o, grown)
+    check(len(rebuild.selected(o)) == len(grown), "show/selected mismatch")
+    return {"seed": len(seed), "grown": len(grown), "wall_cover": round(cover, 3), "leak": leak}
+
+
+def test_rebuild_replace():
+    fresh()
+    base = prim("cube", "Base", size=20)
+    path = rebuild._resample(np.array([[0, 0, 9], [0, 0, 25]]), 0.5)
+    boss = _obj_from_bm("Boss", rebuild.sweep(path, 4.1, seg=64))
+    _wobble(boss, 0.2)
+    fillet.boolean(base, boss, "UNION")
+    core._remove(boss)
+    faces = _wall_faces(base, path[4:-2], 4.1, tol=0.6)
+    f = rebuild.regularize(rebuild.fit(base, faces, "cylinder"), step=0.5)
+    rep = rebuild.replace(base, faces, f, overlap=0.4)
+    check(rep["health"]["watertight"], rep["health"])
+    return {"fit": rebuild.describe(f), "health_ok": rep["health"]["ok"]}
 
 # ----------------------------------------------------------------------------- runner
 def main():

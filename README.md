@@ -35,6 +35,7 @@ operation from that project became a tested, reusable function.
 | `bl.inserts` | Painted colour regions become **separate inserts with glue sockets**: clean rounded edges, recess, clearance, and a 45° socket roof so the part prints upright |
 | `bl.cut` | Split along a plane with dowel or peg alignment pins; split automatically to fit your build volume |
 | `bl.shape` | Hollow with drain holes, embossed or engraved text that follows curved surfaces, screw holes with countersink or counterbore, mirror |
+| `bl.rebuild` | **Primitive rebuild** for sloppy (AI-generated, scanned) geometry: target one piece by selecting it in Blender (optionally grown from a few faces), fit a plane, cylinder, cone, sphere or **bent tube** (hose, cable, curved pipe), clean the fit up (round sizes, snap axes, align with earlier pieces), preview it as a ghost, then snap the surface exactly onto it |
 | `bl.view` | Close-up and fit-to-object viewport framing for visual checks |
 
 ## Requirements
@@ -88,6 +89,25 @@ core.export_3mf([fig], r"C:\path\to\project", "figure")   # -> figure_v1.3mf, ve
 More examples are in the module docstrings (`help(printkit.bl.inserts)`) and in
 [`tests/run_tests.py`](tests/run_tests.py).
 
+### Rebuilding a sloppy piece
+
+Select a few faces of the piece in Edit Mode, then:
+
+```python
+from printkit.bl import rebuild
+
+faces = rebuild.grow("Model", rebuild.selected("Model"))   # spread to the whole hose, stop at creases
+f = rebuild.fit("Model", faces, "tube")                    # or "auto", "cylinder", "cone", ...
+f = rebuild.regularize(f, step=0.25)                       # round the diameter, snap axes
+print(rebuild.describe(f)); rebuild.preview(f)             # check the ghost before changing anything
+rep = rebuild.snap("Model", faces, f)                      # surface now exactly on the shape
+```
+
+Where the piece meets a different surface at a crease (a hose meeting a coupling), the
+seam stays put and the correction fades in just inside the piece, so the neighbour isn't
+distorted. `rebuild.FITS` keeps earlier fits, so you can pass `like=` to make the next
+piece parallel or coaxial with one you've already done.
+
 ### Conventions
 
 - Units are millimetres, and models sit on Z = 0 (the print bed).
@@ -113,6 +133,9 @@ Add `-- fillet` to run only the tests whose name contains "fillet". Output files
 - **Fillets** want fairly even triangles near the joint, as scans and sculpts have.
   CAD-style long sliver triangles can fold, so densify or `voxel_remesh` first.
 - **Inserts** expect roughly star-shaped painted regions (eyes, badges, buttons).
+- **Rebuild** works on one piece at a time. Bent tubes need a circular cross-section and
+  should be selected without their end caps or couplings. `rebuild.replace` (swap the
+  region for a fresh solid) is experimental; `snap` is the dependable path.
 - **Orientation suggestions** ignore layer-line strength; for functional parts, check
   which way the load runs.
 - **3MF colours** are written as Bambu `paint_color` codes (state *k* = filament *k*).

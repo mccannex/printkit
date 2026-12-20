@@ -14,6 +14,8 @@ Blender modules (need bpy; import inside Blender):
     printkit.bl.inserts   painted regions -> separate inserts + glue sockets
     printkit.bl.cut       split with alignment pins, split to fit the build volume
     printkit.bl.shape     hollow + drain holes, emboss/engrave text, screw holes, mirror
+    printkit.bl.rebuild   fit exact shapes (plane/cylinder/cone/sphere/bent tube) to ONE selected
+                          piece, preview, and snap the sloppy surface onto them
     printkit.bl.view      reliable close-up / fit framing (solid shading only)
 
 Tests: tests/run_tests.py in headless Blender (see README).
